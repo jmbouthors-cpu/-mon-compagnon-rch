@@ -1,0 +1,1413 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Application complète de gestion de la Rectocolite Hémorragique">
+    <meta name="theme-color" content="#8a5bdb">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Mon Compagnon RCH - Gestion Complète</title>
+    
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='45' fill='%238a5bdb'/><text x='50' y='70' font-size='60' text-anchor='middle' fill='white' font-family='serif' font-weight='700'>M</text></svg>">
+    
+    <link href="https://fonts.googleapis.com/css2?family=Crimson+Text:wght@600;700&family=Source+Sans+Pro:wght@300;400;600;700&display=swap" rel="stylesheet">
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: 'Source Sans Pro', sans-serif;
+            overflow-x: hidden;
+        }
+        
+        #app {
+            min-height: 100vh;
+            transition: all 0.3s ease;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+        }
+        
+        .card { animation: fadeIn 0.6s ease-out; }
+        .btn { transition: all 0.3s ease; cursor: pointer; }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(138, 91, 219, 0.3); }
+        .nav-item { transition: all 0.3s ease; cursor: pointer; }
+        .nav-item:hover { transform: scale(1.05); }
+        .item-card { transition: all 0.3s ease; }
+        .item-card:hover { transform: translateX(5px); box-shadow: 0 8px 30px rgba(138, 91, 219, 0.2); }
+        
+        input, textarea, select {
+            transition: all 0.3s ease;
+            font-family: 'Source Sans Pro', sans-serif;
+        }
+        
+        input:focus, textarea:focus, select:focus {
+            outline: none;
+            border-color: #8a5bdb !important;
+            box-shadow: 0 0 0 3px rgba(138, 91, 219, 0.1);
+        }
+        
+        ::-webkit-scrollbar { width: 10px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #8a5bdb; border-radius: 5px; }
+        ::-webkit-scrollbar-thumb:hover { background: #7c3aed; }
+        
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            backdrop-filter: blur(5px);
+        }
+        
+        .modal-content {
+            background: white;
+            padding: 2rem;
+            border-radius: 20px;
+            width: 90%;
+            max-width: 600px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        
+        .dark-mode .modal-content {
+            background: #16213e;
+        }
+        
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+        }
+        
+        .grid-3 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 1rem;
+        }
+    </style>
+</head>
+<body>
+    <div id="app"></div>
+    
+    <script>
+        // Application RCH Complète
+        class RCHApp {
+            constructor() {
+                this.state = {
+                    currentPage: 'accueil',
+                    darkMode: false,
+                    fontSize: 'normal',
+                    
+                    // Données
+                    rdvs: [],
+                    analyses: [],
+                    traitements: [],
+                    crises: [],
+                    regimeAlimentaire: [],
+                    journalQuotidien: [],
+                    hydratation: [],
+                    poids: [],
+                    humeur: [],
+                    
+                    // Hydratation du jour
+                    hydratationJour: 0,
+                    
+                    // Modals
+                    showRdvModal: false,
+                    showAnalyseModal: false,
+                    showTraitementModal: false,
+                    showCriseModal: false,
+                    showRegimeModal: false,
+                    showJournalModal: false,
+                    showPoidsModal: false,
+                    showHumeurModal: false,
+                    showSettingsModal: false,
+                };
+                
+                this.objectifHydratation = 2000;
+                this.init();
+            }
+            
+            init() {
+                this.loadData();
+                this.render();
+                
+                // Auto-save
+                setInterval(() => this.saveData(), 5000);
+            }
+            
+            loadData() {
+                const saved = localStorage.getItem('rch-app-complete');
+                if (saved) {
+                    try {
+                        const data = JSON.parse(saved);
+                        Object.assign(this.state, data);
+                    } catch (e) {
+                        console.error('Erreur chargement', e);
+                    }
+                }
+                
+                const today = new Date().toISOString().split('T')[0];
+                const savedHydration = localStorage.getItem(`hydratation-${today}`);
+                if (savedHydration) {
+                    this.state.hydratationJour = parseInt(savedHydration);
+                }
+            }
+            
+            saveData() {
+                const dataToSave = { ...this.state };
+                delete dataToSave.showRdvModal;
+                delete dataToSave.showAnalyseModal;
+                delete dataToSave.showTraitementModal;
+                delete dataToSave.showCriseModal;
+                delete dataToSave.showRegimeModal;
+                delete dataToSave.showJournalModal;
+                delete dataToSave.showPoidsModal;
+                delete dataToSave.showHumeurModal;
+                delete dataToSave.showSettingsModal;
+                
+                localStorage.setItem('rch-app-complete', JSON.stringify(dataToSave));
+                
+                const today = new Date().toISOString().split('T')[0];
+                localStorage.setItem(`hydratation-${today}`, this.state.hydratationJour.toString());
+            }
+            
+            setState(updates) {
+                Object.assign(this.state, updates);
+                this.render();
+                this.saveData();
+            }
+            
+            exportData() {
+                const data = {
+                    rdvs: this.state.rdvs,
+                    analyses: this.state.analyses,
+                    traitements: this.state.traitements,
+                    crises: this.state.crises,
+                    regimeAlimentaire: this.state.regimeAlimentaire,
+                    journalQuotidien: this.state.journalQuotidien,
+                    hydratation: this.state.hydratation,
+                    poids: this.state.poids,
+                    humeur: this.state.humeur,
+                    exportDate: new Date().toISOString()
+                };
+                
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `rch-backup-${new Date().toISOString().split('T')[0]}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                
+                alert('✅ Données exportées avec succès !');
+            }
+            
+            importData(event) {
+                const file = event.target.files[0];
+                if (!file) return;
+                
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = JSON.parse(e.target.result);
+                        this.setState({
+                            rdvs: data.rdvs || [],
+                            analyses: data.analyses || [],
+                            traitements: data.traitements || [],
+                            crises: data.crises || [],
+                            regimeAlimentaire: data.regimeAlimentaire || [],
+                            journalQuotidien: data.journalQuotidien || [],
+                            hydratation: data.hydratation || [],
+                            poids: data.poids || [],
+                            humeur: data.humeur || []
+                        });
+                        alert('✅ Données importées avec succès !');
+                    } catch (error) {
+                        alert('❌ Erreur lors de l\'import');
+                    }
+                };
+                reader.readAsText(file);
+            }
+            
+            addHydratation(ml) {
+                const newTotal = this.state.hydratationJour + ml;
+                const today = new Date().toISOString().split('T')[0];
+                
+                const existingIndex = this.state.hydratation.findIndex(h => h.date === today);
+                let newHydratation = [...this.state.hydratation];
+                
+                if (existingIndex >= 0) {
+                    newHydratation[existingIndex] = { ...newHydratation[existingIndex], ml: newTotal };
+                } else {
+                    newHydratation.push({ date: today, ml: newTotal, id: Date.now() });
+                }
+                
+                this.setState({
+                    hydratationJour: newTotal,
+                    hydratation: newHydratation
+                });
+            }
+            
+            getStats() {
+                const last30Days = new Date();
+                last30Days.setDate(last30Days.getDate() - 30);
+                
+                const crisesRecentes = this.state.crises.filter(c => new Date(c.date) >= last30Days);
+                const avgSeverite = crisesRecentes.length > 0
+                    ? (crisesRecentes.reduce((sum, c) => sum + parseInt(c.severite), 0) / crisesRecentes.length).toFixed(1)
+                    : 0;
+                
+                const avgDouleur = this.state.journalQuotidien.length > 0
+                    ? (this.state.journalQuotidien.reduce((sum, j) => sum + j.douleur, 0) / this.state.journalQuotidien.length).toFixed(1)
+                    : 0;
+                
+                const avgHydratation = this.state.hydratation.length > 0
+                    ? Math.round(this.state.hydratation.reduce((sum, h) => sum + h.ml, 0) / this.state.hydratation.length)
+                    : 0;
+                
+                return {
+                    crisesRecentes: crisesRecentes.length,
+                    avgSeverite,
+                    joursJournal: this.state.journalQuotidien.length,
+                    avgDouleur,
+                    avgHydratation,
+                    totalRdvs: this.state.rdvs.length,
+                    totalTraitements: this.state.traitements.length
+                };
+            }
+            
+            render() {
+                const app = document.getElementById('app');
+                if (!app) return;
+                
+                const theme = {
+                    bg: this.state.darkMode ? '#1a1a2e' : 'linear-gradient(135deg, #e0d4f7 0%, #f8f5ff 50%, #e8dff5 100%)',
+                    cardBg: this.state.darkMode ? '#16213e' : 'rgba(255, 255, 255, 0.9)',
+                    text: this.state.darkMode ? '#eee' : '#6b46c1',
+                    textSecondary: this.state.darkMode ? '#bbb' : '#9f7aea',
+                    border: this.state.darkMode ? '#2d3561' : '#e9d8fd'
+                };
+                
+                app.className = this.state.darkMode ? 'dark-mode' : '';
+                app.style.background = theme.bg;
+                app.style.minHeight = '100vh';
+                app.style.fontSize = this.state.fontSize === 'small' ? '0.875rem' : this.state.fontSize === 'large' ? '1.125rem' : '1rem';
+                
+                const stats = this.getStats();
+                
+                app.innerHTML = `
+                    <!-- Navigation -->
+                    <nav style="background: ${this.state.darkMode ? '#16213e' : 'rgba(255, 255, 255, 0.95)'}; backdrop-filter: blur(10px); padding: 0.75rem 1.5rem; box-shadow: 0 4px 20px rgba(138, 91, 219, 0.1); position: sticky; top: 0; z-index: 100;">
+                        <div style="max-width: 1400px; margin: 0 auto; display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; flex-wrap: wrap;">
+                            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                                ${this.renderNavItem('accueil', '🏠', 'Accueil')}
+                                ${this.renderNavItem('journal', '📝', 'Journal')}
+                                ${this.renderNavItem('rdv', '📅', 'RDV')}
+                                ${this.renderNavItem('traitement', '💊', 'Traitement')}
+                                ${this.renderNavItem('crises', '⚠️', 'Crises')}
+                                ${this.renderNavItem('regime', '🍎', 'Régime')}
+                                ${this.renderNavItem('stats', '📊', 'Stats')}
+                            </div>
+                            <div style="display: flex; gap: 0.5rem;">
+                                <button onclick="app.setState({ showSettingsModal: true })" style="background: transparent; border: none; color: ${theme.text}; cursor: pointer; padding: 0.5rem; font-size: 1.2rem;">⚙️</button>
+                                <button onclick="app.setState({ darkMode: !app.state.darkMode })" style="background: transparent; border: none; color: ${theme.text}; cursor: pointer; padding: 0.5rem; font-size: 1.2rem;">${this.state.darkMode ? '☀️' : '🌙'}</button>
+                            </div>
+                        </div>
+                    </nav>
+                    
+                    <!-- Main Content -->
+                    <main style="max-width: 1400px; margin: 0 auto; padding: 2rem 1.5rem;">
+                        ${this.renderCurrentPage(theme, stats)}
+                    </main>
+                    
+                    <!-- Modals -->
+                    ${this.renderModals(theme)}
+                `;
+                
+                // Reattach event listeners
+                this.attachEventListeners();
+            }
+            
+            renderNavItem(page, icon, label) {
+                const isActive = this.state.currentPage === page;
+                return `
+                    <div class="nav-item" onclick="app.setState({ currentPage: '${page}' })" style="display: flex; align-items: center; gap: 0.3rem; padding: 0.5rem 1rem; border-radius: 10px; background: ${isActive ? 'linear-gradient(135deg, #8a5bdb, #b794f6)' : 'transparent'}; color: ${isActive ? '#fff' : this.state.darkMode ? '#eee' : '#6b46c1'}; font-weight: 600; font-size: 0.85rem;">
+                        <span>${icon}</span>
+                        <span>${label}</span>
+                    </div>
+                `;
+            }
+            
+            renderCurrentPage(theme, stats) {
+                switch(this.state.currentPage) {
+                    case 'accueil':
+                        return this.renderPageAccueil(theme, stats);
+                    case 'journal':
+                        return this.renderPageJournal(theme);
+                    case 'rdv':
+                        return this.renderPageRdv(theme);
+                    case 'traitement':
+                        return this.renderPageTraitement(theme);
+                    case 'crises':
+                        return this.renderPageCrises(theme);
+                    case 'regime':
+                        return this.renderPageRegime(theme);
+                    case 'stats':
+                        return this.renderPageStats(theme);
+                    default:
+                        return '';
+                }
+            }
+            
+            renderPageAccueil(theme, stats) {
+                const progress = Math.min((this.state.hydratationJour / this.objectifHydratation) * 100, 100);
+                
+                return `
+                    <div class="card">
+                        <h1 style="font-family: 'Crimson Text', serif; font-size: 2.5rem; color: ${theme.text}; text-align: center; margin-bottom: 2rem;">
+                            💜 Mon Compagnon RCH
+                        </h1>
+                        
+                        <!-- Hydratation -->
+                        <div style="background: ${this.state.darkMode ? '#0f3460' : 'linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(96, 165, 250, 0.1))'}; padding: 1.5rem; border-radius: 16px; margin-bottom: 2rem; border: 2px solid ${this.state.darkMode ? '#1e3a8a' : 'rgba(59, 130, 246, 0.3)'};">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                                <h3 style="color: #3b82f6; font-size: 1.5rem;">💧 Hydratation du jour</h3>
+                                <span style="font-size: 1.5rem; font-weight: 700; color: #3b82f6;">${this.state.hydratationJour} / ${this.objectifHydratation} ml</span>
+                            </div>
+                            <div style="background: ${this.state.darkMode ? '#1e3a8a' : '#dbeafe'}; height: 20px; border-radius: 10px; overflow: hidden; margin-bottom: 1rem;">
+                                <div style="background: linear-gradient(90deg, #3b82f6, #60a5fa); height: 100%; width: ${progress}%; transition: width 0.5s ease;"></div>
+                            </div>
+                            <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;">
+                                <button onclick="app.addHydratation(250)" class="btn" style="background: #3b82f6; color: #fff; border: none; padding: 0.75rem 1.5rem; border-radius: 10px; font-weight: 600;">+ 250 ml</button>
+                                <button onclick="app.addHydratation(500)" class="btn" style="background: #2563eb; color: #fff; border: none; padding: 0.75rem 1.5rem; border-radius: 10px; font-weight: 600;">+ 500 ml</button>
+                                <button onclick="app.setState({ hydratationJour: 0 })" style="background: ${theme.border}; color: ${theme.text}; border: none; padding: 0.75rem 1.5rem; border-radius: 10px; font-weight: 600; cursor: pointer;">Reset</button>
+                            </div>
+                        </div>
+                        
+                        <!-- Stats -->
+                        <div class="grid-2" style="margin-bottom: 2rem;">
+                            ${this.renderStatCard('Jours suivis', stats.joursJournal, '#8a5bdb')}
+                            ${this.renderStatCard('RDV', stats.totalRdvs, '#3b82f6')}
+                            ${this.renderStatCard('Traitements', stats.totalTraitements, '#10b981')}
+                            ${this.renderStatCard('Crises (30j)', stats.crisesRecentes, '#ef4444')}
+                        </div>
+                        
+                        <!-- Actions -->
+                        <div class="grid-3">
+                            ${this.renderActionButton('Journal', 'showJournalModal', '📝')}
+                            ${this.renderActionButton('Poids', 'showPoidsModal', '⚖️')}
+                            ${this.renderActionButton('Humeur', 'showHumeurModal', '😊')}
+                            <button onclick="app.exportData()" class="btn" style="background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem; border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; font-weight: 600;">
+                                <span style="font-size: 1.5rem;">📥</span>
+                                Export
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            renderStatCard(label, value, color) {
+                return `
+                    <div style="background: ${this.state.darkMode ? '#16213e' : 'rgba(255, 255, 255, 0.9)'}; padding: 1.5rem; border-radius: 12px; text-align: center; box-shadow: 0 4px 15px ${color}20; border: 2px solid ${color}30;">
+                        <div style="font-size: 2rem; font-weight: 700; color: ${this.state.darkMode ? '#eee' : '#6b46c1'}; margin-bottom: 0.25rem;">${value}</div>
+                        <div style="color: ${this.state.darkMode ? '#bbb' : '#9f7aea'}; font-size: 0.9rem;">${label}</div>
+                    </div>
+                `;
+            }
+            
+            renderActionButton(label, modal, icon) {
+                return `
+                    <button onclick="app.setState({ ${modal}: true })" class="btn" style="background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem; border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; font-weight: 600;">
+                        <span style="font-size: 1.5rem;">${icon}</span>
+                        ${label}
+                    </button>
+                `;
+            }
+            
+            renderPageJournal(theme) {
+                return `
+                    <div class="card">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
+                            <h2 style="font-family: 'Crimson Text', serif; font-size: 2rem; color: ${theme.text};">📝 Journal Quotidien</h2>
+                            <button onclick="app.setState({ showJournalModal: true })" class="btn" style="background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem 2rem; border-radius: 12px; font-weight: 600;">➕ Nouvelle Entrée</button>
+                        </div>
+                        
+                        ${this.state.journalQuotidien.length === 0 ? `
+                            <div style="text-align: center; padding: 3rem; color: ${theme.textSecondary};">
+                                <div style="font-size: 3rem; margin-bottom: 1rem;">📝</div>
+                                <p style="font-size: 1.25rem;">Commencez à suivre vos symptômes quotidiens</p>
+                            </div>
+                        ` : `
+                            <div style="display: grid; gap: 1rem;">
+                                ${this.state.journalQuotidien
+                                    .sort((a, b) => new Date(b.date) - new Date(a.date))
+                                    .map(jour => this.renderJournalEntry(jour, theme))
+                                    .join('')}
+                            </div>
+                        `}
+                    </div>
+                `;
+            }
+            
+            renderJournalEntry(jour, theme) {
+                return `
+                    <div style="background: ${theme.cardBg}; padding: 1.5rem; border-radius: 12px; border: 2px solid ${theme.border};">
+                        <div style="font-weight: 700; color: ${theme.text}; font-size: 1.1rem; margin-bottom: 1rem;">
+                            ${new Date(jour.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
+                        </div>
+                        <div class="grid-2">
+                            ${this.renderMetric('Douleur', `${jour.douleur}/10`, jour.douleur > 5 ? '#ef4444' : '#10b981')}
+                            ${this.renderMetric('Fatigue', `${jour.fatigue}/10`, theme.text)}
+                            ${this.renderMetric('Énergie', `${jour.energie}/10`, theme.text)}
+                            ${this.renderMetric('Selles', `${jour.nbSelles} (Type ${jour.typeSelles})`, theme.text)}
+                        </div>
+                        ${jour.saignements ? '<div style="margin-top: 0.5rem; color: #ef4444; font-weight: 600;">⚠️ Saignements signalés</div>' : ''}
+                        ${jour.notes ? `<div style="margin-top: 1rem; padding: 0.75rem; background: ${this.state.darkMode ? '#0f3460' : '#f3f4f6'}; border-radius: 8px; color: ${theme.textSecondary};">${jour.notes}</div>` : ''}
+                    </div>
+                `;
+            }
+            
+            renderMetric(label, value, color) {
+                return `
+                    <div>
+                        <span style="color: ${this.state.darkMode ? '#bbb' : '#9f7aea'}; font-size: 0.9rem;">${label}</span>
+                        <div style="font-size: 1.5rem; font-weight: 700; color: ${color};">${value}</div>
+                    </div>
+                `;
+            }
+            
+            renderPageRdv(theme) {
+                return `
+                    <div class="card">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
+                            <h2 style="font-family: 'Crimson Text', serif; font-size: 2rem; color: ${theme.text};">📅 Rendez-vous Médicaux</h2>
+                            <button onclick="app.setState({ showRdvModal: true })" class="btn" style="background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem 2rem; border-radius: 12px; font-weight: 600;">➕ Nouveau RDV</button>
+                        </div>
+                        
+                        ${this.state.rdvs.length === 0 ? `
+                            <div style="text-align: center; padding: 3rem; color: ${theme.textSecondary};">
+                                <div style="font-size: 3rem; margin-bottom: 1rem;">📅</div>
+                                <p style="font-size: 1.25rem;">Aucun rendez-vous programmé</p>
+                            </div>
+                        ` : `
+                            <div style="display: grid; gap: 1rem;">
+                                ${this.state.rdvs
+                                    .sort((a, b) => new Date(a.date) - new Date(b.date))
+                                    .map(rdv => `
+                                        <div class="item-card" style="background: ${theme.cardBg}; padding: 1.25rem; border-radius: 12px; border-left: 4px solid #8a5bdb; display: flex; justify-content: space-between; align-items: start;">
+                                            <div style="flex: 1;">
+                                                <div style="font-weight: 700; color: ${theme.text}; font-size: 1.1rem; margin-bottom: 0.5rem;">
+                                                    ${new Date(rdv.date).toLocaleDateString('fr-FR')} ${rdv.heure ? `à ${rdv.heure}` : ''}
+                                                </div>
+                                                <div style="color: ${theme.textSecondary}; margin-bottom: 0.25rem;">👨‍⚕️ Dr. ${rdv.medecin}</div>
+                                                ${rdv.type ? `<div style="color: #8a5bdb;">Type: ${rdv.type}</div>` : ''}
+                                                ${rdv.notes ? `<div style="margin-top: 0.5rem; padding: 0.5rem; background: ${this.state.darkMode ? '#0f3460' : '#f3f4f6'}; border-radius: 6px; font-size: 0.9rem;">${rdv.notes}</div>` : ''}
+                                            </div>
+                                            <button onclick="app.deleteItem('rdvs', ${rdv.id})" style="background: transparent; border: none; color: #ef4444; cursor: pointer; padding: 0.5rem; font-size: 1.2rem;">❌</button>
+                                        </div>
+                                    `).join('')}
+                            </div>
+                        `}
+                    </div>
+                `;
+            }
+            
+            renderPageTraitement(theme) {
+                return `
+                    <div class="card">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
+                            <h2 style="font-family: 'Crimson Text', serif; font-size: 2rem; color: ${theme.text};">💊 Traitements</h2>
+                            <button onclick="app.setState({ showTraitementModal: true })" class="btn" style="background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem 2rem; border-radius: 12px; font-weight: 600;">➕ Nouveau Traitement</button>
+                        </div>
+                        
+                        ${this.state.traitements.length === 0 ? `
+                            <div style="text-align: center; padding: 3rem; color: ${theme.textSecondary};">
+                                <div style="font-size: 3rem; margin-bottom: 1rem;">💊</div>
+                                <p style="font-size: 1.25rem;">Aucun traitement enregistré</p>
+                            </div>
+                        ` : `
+                            <div style="display: grid; gap: 1rem;">
+                                ${this.state.traitements.map(trait => `
+                                    <div class="item-card" style="background: ${theme.cardBg}; padding: 1.25rem; border-radius: 12px; border-left: 4px solid #10b981; display: flex; justify-content: space-between; align-items: start;">
+                                        <div style="flex: 1;">
+                                            <div style="font-weight: 700; color: ${theme.text}; font-size: 1.1rem; margin-bottom: 0.5rem;">${trait.nom}</div>
+                                            <div style="color: ${theme.textSecondary};">💊 Dosage: ${trait.dosage}</div>
+                                            ${trait.frequence ? `<div style="color: ${theme.textSecondary};">📅 Fréquence: ${trait.frequence}</div>` : ''}
+                                            ${trait.lieuInjection ? `<div style="color: #8a5bdb;">💉 Lieu: ${trait.lieuInjection}</div>` : ''}
+                                            ${trait.numeroLot ? `<div style="color: #f59e0b;">🏷️ Lot: ${trait.numeroLot}</div>` : ''}
+                                            ${trait.notes ? `<div style="margin-top: 0.5rem; padding: 0.5rem; background: ${this.state.darkMode ? '#0f3460' : '#f3f4f6'}; border-radius: 6px; font-size: 0.9rem;">${trait.notes}</div>` : ''}
+                                        </div>
+                                        <button onclick="app.deleteItem('traitements', ${trait.id})" style="background: transparent; border: none; color: #ef4444; cursor: pointer; padding: 0.5rem; font-size: 1.2rem;">❌</button>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        `}
+                    </div>
+                `;
+            }
+            
+            renderPageCrises(theme) {
+                return `
+                    <div class="card">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
+                            <h2 style="font-family: 'Crimson Text', serif; font-size: 2rem; color: ${theme.text};">⚠️ Journal des Crises</h2>
+                            <button onclick="app.setState({ showCriseModal: true })" class="btn" style="background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem 2rem; border-radius: 12px; font-weight: 600;">➕ Nouvelle Crise</button>
+                        </div>
+                        
+                        ${this.state.crises.length === 0 ? `
+                            <div style="text-align: center; padding: 3rem; color: ${theme.textSecondary};">
+                                <div style="font-size: 3rem; margin-bottom: 1rem;">⚠️</div>
+                                <p style="font-size: 1.25rem;">Aucune crise enregistrée</p>
+                            </div>
+                        ` : `
+                            <div style="display: grid; gap: 1rem;">
+                                ${this.state.crises
+                                    .sort((a, b) => new Date(b.date) - new Date(a.date))
+                                    .map(crise => {
+                                        const severiteColor = crise.severite <= 2 ? '#10b981' : crise.severite <= 4 ? '#f59e0b' : '#ef4444';
+                                        return `
+                                            <div class="item-card" style="background: ${theme.cardBg}; padding: 1.25rem; border-radius: 12px; border-left: 4px solid ${severiteColor}; display: flex; justify-content: space-between; align-items: start;">
+                                                <div style="flex: 1;">
+                                                    <div style="font-weight: 700; color: ${theme.text}; font-size: 1.1rem; margin-bottom: 0.5rem;">
+                                                        ${new Date(crise.date).toLocaleDateString('fr-FR')}
+                                                    </div>
+                                                    <div style="color: ${severiteColor}; font-weight: 600;">Sévérité: ${crise.severite}/5</div>
+                                                    <div style="color: ${theme.textSecondary}; margin-top: 0.5rem;"><strong>Symptômes:</strong> ${crise.symptomes}</div>
+                                                    ${crise.duree ? `<div style="color: ${theme.textSecondary};"><strong>Durée:</strong> ${crise.duree}</div>` : ''}
+                                                    ${crise.declencheur ? `<div style="color: #7c3aed; margin-top: 0.5rem;"><strong>Déclencheur:</strong> ${crise.declencheur}</div>` : ''}
+                                                </div>
+                                                <button onclick="app.deleteItem('crises', ${crise.id})" style="background: transparent; border: none; color: #ef4444; cursor: pointer; padding: 0.5rem; font-size: 1.2rem;">❌</button>
+                                            </div>
+                                        `;
+                                    }).join('')}
+                            </div>
+                        `}
+                    </div>
+                `;
+            }
+            
+            renderPageRegime(theme) {
+                const alimentsEviter = this.state.regimeAlimentaire.filter(a => a.type === 'eviter');
+                const alimentsPrivilegier = this.state.regimeAlimentaire.filter(a => a.type === 'privilegier');
+                
+                const suggestionsAliments = [
+                    'Produits laitiers', 'Légumes crus', 'Aliments épicés', 'Aliments frits',
+                    'Café', 'Alcool', 'Légumineuses', 'Fruits à pépins',
+                    'Céréales complètes', 'Choux et crucifères', 'Aliments gras', 'Sodas',
+                    'Agrumes', 'Tomates', 'Oignons et ail', 'Fruits secs', 'Chocolat', 'Viandes rouges'
+                ];
+                
+                return `
+                    <div class="card">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
+                            <h2 style="font-family: 'Crimson Text', serif; font-size: 2rem; color: ${theme.text};">🍎 Régime Alimentaire</h2>
+                            <button onclick="app.setState({ showRegimeModal: true })" class="btn" style="background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem 2rem; border-radius: 12px; font-weight: 600;">➕ Ajouter Aliment</button>
+                        </div>
+                        
+                        <!-- Info -->
+                        <div style="background: ${this.state.darkMode ? 'rgba(138, 91, 219, 0.2)' : 'linear-gradient(135deg, rgba(138, 91, 219, 0.1), rgba(183, 148, 246, 0.1))'}; padding: 1.5rem; border-radius: 16px; margin-bottom: 2rem; border: 2px solid rgba(138, 91, 219, 0.3);">
+                            <h3 style="color: #8a5bdb; font-size: 1.25rem; margin-bottom: 0.5rem;">💡 Gérez votre alimentation</h3>
+                            <p style="color: ${theme.textSecondary};">Identifiez les aliments à éviter et ceux à privilégier pour mieux gérer vos symptômes lors des poussées de RCH.</p>
+                        </div>
+                        
+                        <!-- Suggestions -->
+                        <div style="background: rgba(229, 62, 62, 0.05); padding: 1.5rem; border-radius: 16px; margin-bottom: 2rem; border: 2px solid rgba(229, 62, 62, 0.2);">
+                            <h3 style="color: #ef4444; font-size: 1.5rem; margin-bottom: 1rem;">💡 Aliments classiques à éviter</h3>
+                            <p style="color: ${theme.textSecondary}; margin-bottom: 1rem;">Cliquez pour ajouter à votre liste:</p>
+                            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.75rem;">
+                                ${suggestionsAliments.map(aliment => {
+                                    const dansListe = this.state.regimeAlimentaire.some(a => a.nom === aliment && a.type === 'eviter');
+                                    return `
+                                        <button 
+                                            onclick="${dansListe ? '' : `app.addAlimentSuggestion('${aliment}')`}" 
+                                            ${dansListe ? 'disabled' : ''}
+                                            class="btn"
+                                            style="background: ${dansListe ? theme.border : 'rgba(229, 62, 62, 0.1)'}; color: ${dansListe ? theme.textSecondary : '#ef4444'}; border: 2px solid ${dansListe ? theme.border : 'rgba(229, 62, 62, 0.3)'}; padding: 0.75rem 1rem; border-radius: 12px; font-weight: 600; cursor: ${dansListe ? 'default' : 'pointer'}; opacity: ${dansListe ? '0.6' : '1'}; text-align: center; font-size: 0.9rem;">
+                                            ${dansListe ? '✓ ' : '+ '}${aliment}
+                                        </button>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                        
+                        <!-- Liste perso -->
+                        <div style="display: grid; gap: 2rem;">
+                            <div>
+                                <h3 style="color: #ef4444; font-size: 1.75rem; margin-bottom: 1rem;">⚠️ Aliments à Éviter</h3>
+                                ${alimentsEviter.length === 0 ? `
+                                    <p style="color: ${theme.textSecondary}; font-style: italic;">Aucun aliment à éviter enregistré</p>
+                                ` : `
+                                    <div style="display: grid; gap: 1rem;">
+                                        ${alimentsEviter.map(aliment => `
+                                            <div class="item-card" style="background: ${theme.cardBg}; padding: 1.25rem; border-radius: 12px; border-left: 4px solid #ef4444; display: flex; justify-content: space-between; align-items: start;">
+                                                <div style="flex: 1;">
+                                                    <div style="font-weight: 700; color: ${theme.text}; font-size: 1.1rem; margin-bottom: 0.5rem;">${aliment.nom}</div>
+                                                    ${aliment.notes ? `<div style="color: ${theme.textSecondary}; font-size: 0.95rem;">${aliment.notes}</div>` : ''}
+                                                </div>
+                                                <button onclick="app.deleteItem('regimeAlimentaire', ${aliment.id})" style="background: transparent; border: none; color: #ef4444; cursor: pointer; padding: 0.5rem; font-size: 1.2rem;">❌</button>
+                                            </div>
+                                        `).join('')}
+                                    </div>
+                                `}
+                            </div>
+                            
+                            <div>
+                                <h3 style="color: #10b981; font-size: 1.75rem; margin-bottom: 1rem;">✅ Aliments à Privilégier</h3>
+                                ${alimentsPrivilegier.length === 0 ? `
+                                    <p style="color: ${theme.textSecondary}; font-style: italic;">Aucun aliment à privilégier enregistré</p>
+                                ` : `
+                                    <div style="display: grid; gap: 1rem;">
+                                        ${alimentsPrivilegier.map(aliment => `
+                                            <div class="item-card" style="background: ${theme.cardBg}; padding: 1.25rem; border-radius: 12px; border-left: 4px solid #10b981; display: flex; justify-content: space-between; align-items: start;">
+                                                <div style="flex: 1;">
+                                                    <div style="font-weight: 700; color: ${theme.text}; font-size: 1.1rem; margin-bottom: 0.5rem;">${aliment.nom}</div>
+                                                    ${aliment.notes ? `<div style="color: ${theme.textSecondary}; font-size: 0.95rem;">${aliment.notes}</div>` : ''}
+                                                </div>
+                                                <button onclick="app.deleteItem('regimeAlimentaire', ${aliment.id})" style="background: transparent; border: none; color: #ef4444; cursor: pointer; padding: 0.5rem; font-size: 1.2rem;">❌</button>
+                                            </div>
+                                        `).join('')}
+                                    </div>
+                                `}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            renderPageStats(theme) {
+                return `
+                    <div class="card">
+                        <h2 style="font-family: 'Crimson Text', serif; font-size: 2rem; color: ${theme.text}; margin-bottom: 2rem;">📊 Statistiques & Analyses</h2>
+                        
+                        ${this.state.hydratation.length === 0 && this.state.poids.length === 0 && this.state.journalQuotidien.length === 0 ? `
+                            <div style="text-align: center; padding: 3rem; color: ${theme.textSecondary};">
+                                <div style="font-size: 3rem; margin-bottom: 1rem;">📊</div>
+                                <p style="font-size: 1.25rem;">Commencez à enregistrer vos données pour voir des statistiques</p>
+                            </div>
+                        ` : `
+                            ${this.state.hydratation.length > 0 ? `
+                                <div style="background: ${theme.cardBg}; padding: 1.5rem; border-radius: 12px; margin-bottom: 2rem;">
+                                    <h3 style="color: ${theme.text}; margin-bottom: 1rem;">💧 Hydratation (7 derniers jours)</h3>
+                                    <canvas id="chartHydratation" style="max-height: 300px;"></canvas>
+                                </div>
+                            ` : ''}
+                            
+                            ${this.state.poids.length > 0 ? `
+                                <div style="background: ${theme.cardBg}; padding: 1.5rem; border-radius: 12px; margin-bottom: 2rem;">
+                                    <h3 style="color: ${theme.text}; margin-bottom: 1rem;">⚖️ Évolution du Poids</h3>
+                                    <canvas id="chartPoids" style="max-height: 300px;"></canvas>
+                                </div>
+                            ` : ''}
+                            
+                            ${this.state.journalQuotidien.length > 0 ? `
+                                <div style="background: ${theme.cardBg}; padding: 1.5rem; border-radius: 12px;">
+                                    <h3 style="color: ${theme.text}; margin-bottom: 1rem;">📝 Évolution Douleur/Fatigue</h3>
+                                    <canvas id="chartSymptomes" style="max-height: 300px;"></canvas>
+                                </div>
+                            ` : ''}
+                        `}
+                    </div>
+                `;
+            }
+            
+            renderModals(theme) {
+                let html = '';
+                
+                // Modal Journal
+                if (this.state.showJournalModal) {
+                    html += this.renderModalJournal(theme);
+                }
+                
+                // Modal Poids
+                if (this.state.showPoidsModal) {
+                    html += this.renderModalPoids(theme);
+                }
+                
+                // Modal Humeur
+                if (this.state.showHumeurModal) {
+                    html += this.renderModalHumeur(theme);
+                }
+                
+                // Modal RDV
+                if (this.state.showRdvModal) {
+                    html += this.renderModalRdv(theme);
+                }
+                
+                // Modal Traitement
+                if (this.state.showTraitementModal) {
+                    html += this.renderModalTraitement(theme);
+                }
+                
+                // Modal Crise
+                if (this.state.showCriseModal) {
+                    html += this.renderModalCrise(theme);
+                }
+                
+                // Modal Régime
+                if (this.state.showRegimeModal) {
+                    html += this.renderModalRegime(theme);
+                }
+                
+                // Modal Settings
+                if (this.state.showSettingsModal) {
+                    html += this.renderModalSettings(theme);
+                }
+                
+                return html;
+            }
+            
+            renderModalJournal(theme) {
+                return `
+                    <div class="modal-overlay" onclick="if(event.target===this) app.setState({ showJournalModal: false })">
+                        <div class="modal-content">
+                            <h3 style="color: ${theme.text}; font-size: 1.75rem; margin-bottom: 1.5rem;">📝 Journal du jour</h3>
+                            
+                            <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Date</label>
+                                    <input type="date" id="journalDate" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Douleur abdominale: <span id="douleurValue">0</span>/10</label>
+                                    <input type="range" id="journalDouleur" min="0" max="10" value="0" oninput="document.getElementById('douleurValue').textContent=this.value" style="width: 100%;">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Fatigue: <span id="fatigueValue">0</span>/10</label>
+                                    <input type="range" id="journalFatigue" min="0" max="10" value="0" oninput="document.getElementById('fatigueValue').textContent=this.value" style="width: 100%;">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Énergie: <span id="energieValue">5</span>/10</label>
+                                    <input type="range" id="journalEnergie" min="0" max="10" value="5" oninput="document.getElementById('energieValue').textContent=this.value" style="width: 100%;">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Sommeil: <span id="sommeilValue">5</span>/10</label>
+                                    <input type="range" id="journalSommeil" min="0" max="10" value="5" oninput="document.getElementById('sommeilValue').textContent=this.value" style="width: 100%;">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Nombre de selles</label>
+                                    <input type="number" id="journalSelles" min="0" value="0" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Type de selles (Échelle de Bristol)</label>
+                                    <select id="journalTypeSelles" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                        <option value="1">Type 1 - Très dur</option>
+                                        <option value="2">Type 2 - Dur</option>
+                                        <option value="3">Type 3 - Normal mais sec</option>
+                                        <option value="4" selected>Type 4 - Normal</option>
+                                        <option value="5">Type 5 - Mou</option>
+                                        <option value="6">Type 6 - Très mou</option>
+                                        <option value="7">Type 7 - Liquide</option>
+                                    </select>
+                                </div>
+                                
+                                <div>
+                                    <label style="display: flex; align-items: center; gap: 0.5rem; color: ${theme.text}; font-weight: 600;">
+                                        <input type="checkbox" id="journalSaignements">
+                                        Saignements présents
+                                    </label>
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Notes</label>
+                                    <textarea id="journalNotes" rows="4" placeholder="Comment vous sentez-vous aujourd'hui ?" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};"></textarea>
+                                </div>
+                                
+                                <div style="display: flex; gap: 1rem;">
+                                    <button onclick="app.submitJournal()" class="btn" style="flex: 1; background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem; border-radius: 12px; font-weight: 600;">Enregistrer</button>
+                                    <button onclick="app.setState({ showJournalModal: false })" style="flex: 1; background: ${theme.border}; color: ${theme.text}; border: none; padding: 1rem; border-radius: 12px; font-weight: 600; cursor: pointer;">Annuler</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            renderModalPoids(theme) {
+                return `
+                    <div class="modal-overlay" onclick="if(event.target===this) app.setState({ showPoidsModal: false })">
+                        <div class="modal-content" style="max-width: 400px;">
+                            <h3 style="color: ${theme.text}; font-size: 1.75rem; margin-bottom: 1.5rem;">⚖️ Enregistrer mon poids</h3>
+                            
+                            <div style="display: flex; flex-direction: column; gap: 1rem;">
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Date</label>
+                                    <input type="date" id="poidsDate" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Poids (kg)</label>
+                                    <input type="number" id="poidsValeur" step="0.1" placeholder="Ex: 65.5" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                                    <button onclick="app.submitPoids()" class="btn" style="flex: 1; background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem; border-radius: 12px; font-weight: 600;">Enregistrer</button>
+                                    <button onclick="app.setState({ showPoidsModal: false })" style="flex: 1; background: ${theme.border}; color: ${theme.text}; border: none; padding: 1rem; border-radius: 12px; font-weight: 600; cursor: pointer;">Annuler</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            renderModalHumeur(theme) {
+                return `
+                    <div class="modal-overlay" onclick="if(event.target===this) app.setState({ showHumeurModal: false })">
+                        <div class="modal-content" style="max-width: 500px;">
+                            <h3 style="color: ${theme.text}; font-size: 1.75rem; margin-bottom: 1.5rem;">😊 Mon humeur du jour</h3>
+                            
+                            <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Date</label>
+                                    <input type="date" id="humeurDate" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Humeur générale: <span id="humeurValue">5</span>/10</label>
+                                    <input type="range" id="humeurValeur" min="0" max="10" value="5" oninput="document.getElementById('humeurValue').textContent=this.value; document.getElementById('humeurEmoji').textContent=this.value<=3?'😞':this.value<=6?'😐':'😊'" style="width: 100%;">
+                                    <div id="humeurEmoji" style="text-align: center; font-size: 2rem; margin-top: 0.5rem;">😐</div>
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Niveau de stress: <span id="stressValue">5</span>/10</label>
+                                    <input type="range" id="humeurStress" min="0" max="10" value="5" oninput="document.getElementById('stressValue').textContent=this.value" style="width: 100%;">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Notes</label>
+                                    <textarea id="humeurNotes" rows="3" placeholder="Comment vous sentez-vous mentalement ?" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};"></textarea>
+                                </div>
+                                
+                                <div style="display: flex; gap: 1rem;">
+                                    <button onclick="app.submitHumeur()" class="btn" style="flex: 1; background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem; border-radius: 12px; font-weight: 600;">Enregistrer</button>
+                                    <button onclick="app.setState({ showHumeurModal: false })" style="flex: 1; background: ${theme.border}; color: ${theme.text}; border: none; padding: 1rem; border-radius: 12px; font-weight: 600; cursor: pointer;">Annuler</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            renderModalRdv(theme) {
+                return `
+                    <div class="modal-overlay" onclick="if(event.target===this) app.setState({ showRdvModal: false })">
+                        <div class="modal-content">
+                            <h3 style="color: ${theme.text}; font-size: 1.75rem; margin-bottom: 1.5rem;">📅 Nouveau Rendez-vous</h3>
+                            
+                            <div style="display: flex; flex-direction: column; gap: 1rem;">
+                                <p style="color: ${theme.textSecondary}; font-size: 0.9rem;">Les champs avec <span style="color: #ef4444;">*</span> sont obligatoires</p>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Date <span style="color: #ef4444;">*</span></label>
+                                    <input type="date" id="rdvDate" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Heure <span style="color: #ef4444;">*</span></label>
+                                    <input type="time" id="rdvHeure" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Médecin <span style="color: #ef4444;">*</span></label>
+                                    <input type="text" id="rdvMedecin" placeholder="Ex: Martin" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Type de consultation</label>
+                                    <input type="text" id="rdvType" placeholder="Ex: Contrôle de routine" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Notes</label>
+                                    <textarea id="rdvNotes" rows="3" placeholder="Notes..." style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};"></textarea>
+                                </div>
+                                
+                                <div style="display: flex; gap: 1rem;">
+                                    <button onclick="app.submitRdv()" class="btn" style="flex: 1; background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem; border-radius: 12px; font-weight: 600;">Ajouter</button>
+                                    <button onclick="app.setState({ showRdvModal: false })" style="flex: 1; background: ${theme.border}; color: ${theme.text}; border: none; padding: 1rem; border-radius: 12px; font-weight: 600; cursor: pointer;">Annuler</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            renderModalTraitement(theme) {
+                return `
+                    <div class="modal-overlay" onclick="if(event.target===this) app.setState({ showTraitementModal: false })">
+                        <div class="modal-content">
+                            <h3 style="color: ${theme.text}; font-size: 1.75rem; margin-bottom: 1.5rem;">💊 Nouveau Traitement</h3>
+                            
+                            <div style="display: flex; flex-direction: column; gap: 1rem;">
+                                <p style="color: ${theme.textSecondary}; font-size: 0.9rem;">Les champs avec <span style="color: #ef4444;">*</span> sont obligatoires</p>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Nom du médicament <span style="color: #ef4444;">*</span></label>
+                                    <input type="text" id="traitementNom" placeholder="Ex: Humira" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Dosage <span style="color: #ef4444;">*</span></label>
+                                    <input type="text" id="traitementDosage" placeholder="Ex: 40mg" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Fréquence</label>
+                                    <input type="text" id="traitementFrequence" placeholder="Ex: 1 fois/semaine" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Date de début</label>
+                                    <input type="date" id="traitementDebut" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Lieu d'injection</label>
+                                    <select id="traitementLieu" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                        <option value="">Sélectionner...</option>
+                                        <option value="Cuisse gauche">Cuisse gauche</option>
+                                        <option value="Cuisse droite">Cuisse droite</option>
+                                        <option value="Abdomen gauche">Abdomen gauche</option>
+                                        <option value="Abdomen droit">Abdomen droit</option>
+                                        <option value="Bras gauche">Bras gauche</option>
+                                        <option value="Bras droit">Bras droit</option>
+                                        <option value="Fesse gauche">Fesse gauche</option>
+                                        <option value="Fesse droite">Fesse droite</option>
+                                    </select>
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Numéro de lot <span style="color: #ef4444;">*</span></label>
+                                    <input type="text" id="traitementLot" placeholder="Ex: LOT123456" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Notes</label>
+                                    <textarea id="traitementNotes" rows="3" placeholder="Notes..." style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};"></textarea>
+                                </div>
+                                
+                                <div style="display: flex; gap: 1rem;">
+                                    <button onclick="app.submitTraitement()" class="btn" style="flex: 1; background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem; border-radius: 12px; font-weight: 600;">Ajouter</button>
+                                    <button onclick="app.setState({ showTraitementModal: false })" style="flex: 1; background: ${theme.border}; color: ${theme.text}; border: none; padding: 1rem; border-radius: 12px; font-weight: 600; cursor: pointer;">Annuler</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            renderModalCrise(theme) {
+                return `
+                    <div class="modal-overlay" onclick="if(event.target===this) app.setState({ showCriseModal: false })">
+                        <div class="modal-content">
+                            <h3 style="color: ${theme.text}; font-size: 1.75rem; margin-bottom: 1.5rem;">⚠️ Nouvelle Crise</h3>
+                            
+                            <div style="display: flex; flex-direction: column; gap: 1rem;">
+                                <p style="color: ${theme.textSecondary}; font-size: 0.9rem;">Les champs avec <span style="color: #ef4444;">*</span> sont obligatoires</p>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Date <span style="color: #ef4444;">*</span></label>
+                                    <input type="date" id="criseDate" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Sévérité <span style="color: #ef4444;">*</span>: <span id="severiteValue">3</span>/5</label>
+                                    <input type="range" id="criseSeverite" min="1" max="5" value="3" oninput="document.getElementById('severiteValue').textContent=this.value" style="width: 100%;">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Symptômes <span style="color: #ef4444;">*</span></label>
+                                    <textarea id="criseSymptomes" rows="3" placeholder="Décrivez vos symptômes..." style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};"></textarea>
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Durée</label>
+                                    <input type="text" id="criseDuree" placeholder="Ex: 2 heures" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Déclencheur possible</label>
+                                    <textarea id="criseDeclencheur" rows="2" placeholder="Ex: stress, alimentation..." style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};"></textarea>
+                                </div>
+                                
+                                <div style="display: flex; gap: 1rem;">
+                                    <button onclick="app.submitCrise()" class="btn" style="flex: 1; background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem; border-radius: 12px; font-weight: 600;">Enregistrer</button>
+                                    <button onclick="app.setState({ showCriseModal: false })" style="flex: 1; background: ${theme.border}; color: ${theme.text}; border: none; padding: 1rem; border-radius: 12px; font-weight: 600; cursor: pointer;">Annuler</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            renderModalRegime(theme) {
+                return `
+                    <div class="modal-overlay" onclick="if(event.target===this) app.setState({ showRegimeModal: false })">
+                        <div class="modal-content" style="max-width: 500px;">
+                            <h3 style="color: ${theme.text}; font-size: 1.75rem; margin-bottom: 1.5rem;">🍎 Ajouter un Aliment</h3>
+                            
+                            <div style="display: flex; flex-direction: column; gap: 1rem;">
+                                <p style="color: ${theme.textSecondary}; font-size: 0.9rem;">Les champs avec <span style="color: #ef4444;">*</span> sont obligatoires</p>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Nom de l'aliment <span style="color: #ef4444;">*</span></label>
+                                    <input type="text" id="regimeNom" placeholder="Ex: Produits laitiers" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.75rem; font-weight: 600;">Type <span style="color: #ef4444;">*</span></label>
+                                    <div style="display: flex; gap: 1rem;">
+                                        <label style="flex: 1; padding: 1rem; border-radius: 12px; border: 3px solid #ef4444; background: rgba(229, 62, 62, 0.1); cursor: pointer; text-align: center;">
+                                            <input type="radio" name="regimeType" value="eviter" id="regimeTypeEviter" checked style="display: none;">
+                                            <div style="font-size: 1.5rem; margin-bottom: 0.25rem;">⚠️</div>
+                                            <div style="color: #ef4444; font-weight: 600;">À Éviter</div>
+                                        </label>
+                                        <label style="flex: 1; padding: 1rem; border-radius: 12px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#16213e' : '#fff'}; cursor: pointer; text-align: center;">
+                                            <input type="radio" name="regimeType" value="privilegier" id="regimeTypePrivilegier" style="display: none;">
+                                            <div style="font-size: 1.5rem; margin-bottom: 0.25rem;">✅</div>
+                                            <div style="color: #10b981; font-weight: 600;">À Privilégier</div>
+                                        </label>
+                                    </div>
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Notes</label>
+                                    <textarea id="regimeNotes" rows="3" placeholder="Ex: Provoque des douleurs abdominales" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};"></textarea>
+                                </div>
+                                
+                                <div style="display: flex; gap: 1rem;">
+                                    <button onclick="app.submitRegime()" class="btn" style="flex: 1; background: linear-gradient(135deg, #8a5bdb, #b794f6); color: #fff; border: none; padding: 1rem; border-radius: 12px; font-weight: 600;">Ajouter</button>
+                                    <button onclick="app.setState({ showRegimeModal: false })" style="flex: 1; background: ${theme.border}; color: ${theme.text}; border: none; padding: 1rem; border-radius: 12px; font-weight: 600; cursor: pointer;">Annuler</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            renderModalSettings(theme) {
+                return `
+                    <div class="modal-overlay" onclick="if(event.target===this) app.setState({ showSettingsModal: false })">
+                        <div class="modal-content" style="max-width: 500px;">
+                            <h3 style="color: ${theme.text}; font-size: 1.75rem; margin-bottom: 1.5rem;">⚙️ Paramètres</h3>
+                            
+                            <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Taille de police</label>
+                                    <select id="settingsFontSize" onchange="app.setState({ fontSize: this.value })" style="width: 100%; padding: 0.75rem; border-radius: 10px; border: 2px solid ${theme.border}; background: ${this.state.darkMode ? '#0f3460' : '#fff'}; color: ${theme.text};">
+                                        <option value="small" ${this.state.fontSize === 'small' ? 'selected' : ''}>Petite</option>
+                                        <option value="normal" ${this.state.fontSize === 'normal' ? 'selected' : ''}>Normale</option>
+                                        <option value="large" ${this.state.fontSize === 'large' ? 'selected' : ''}>Grande</option>
+                                    </select>
+                                </div>
+                                
+                                <div>
+                                    <label style="display: block; color: ${theme.text}; margin-bottom: 0.5rem; font-weight: 600;">Import/Export des données</label>
+                                    <div style="display: flex; gap: 1rem;">
+                                        <button onclick="app.exportData()" class="btn" style="flex: 1; background: #10b981; color: #fff; border: none; padding: 0.75rem; border-radius: 10px; font-weight: 600;">📥 Export</button>
+                                        <label style="flex: 1;">
+                                            <input type="file" accept=".json" onchange="app.importData(event)" style="display: none;">
+                                            <div class="btn" style="background: #3b82f6; color: #fff; border: none; padding: 0.75rem; border-radius: 10px; text-align: center; font-weight: 600; cursor: pointer;">📤 Import</div>
+                                        </label>
+                                    </div>
+                                </div>
+                                
+                                <button onclick="app.setState({ showSettingsModal: false })" style="background: ${theme.border}; color: ${theme.text}; border: none; padding: 1rem; border-radius: 12px; font-weight: 600; cursor: pointer;">Fermer</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            // Submit fonctions
+            submitJournal() {
+                const journal = {
+                    id: Date.now(),
+                    date: document.getElementById('journalDate').value,
+                    douleur: parseInt(document.getElementById('journalDouleur').value),
+                    fatigue: parseInt(document.getElementById('journalFatigue').value),
+                    energie: parseInt(document.getElementById('journalEnergie').value),
+                    sommeil: parseInt(document.getElementById('journalSommeil').value),
+                    nbSelles: parseInt(document.getElementById('journalSelles').value),
+                    typeSelles: document.getElementById('journalTypeSelles').value,
+                    saignements: document.getElementById('journalSaignements').checked,
+                    notes: document.getElementById('journalNotes').value
+                };
+                
+                this.setState({
+                    journalQuotidien: [...this.state.journalQuotidien, journal],
+                    showJournalModal: false
+                });
+            }
+            
+            submitPoids() {
+                const poids = document.getElementById('poidsValeur').value;
+                if (!poids) {
+                    alert('Veuillez entrer votre poids');
+                    return;
+                }
+                
+                this.setState({
+                    poids: [...this.state.poids, {
+                        id: Date.now(),
+                        date: document.getElementById('poidsDate').value,
+                        poids
+                    }],
+                    showPoidsModal: false
+                });
+            }
+            
+            submitHumeur() {
+                this.setState({
+                    humeur: [...this.state.humeur, {
+                        id: Date.now(),
+                        date: document.getElementById('humeurDate').value,
+                        humeur: parseInt(document.getElementById('humeurValeur').value),
+                        stress: parseInt(document.getElementById('humeurStress').value),
+                        notes: document.getElementById('humeurNotes').value
+                    }],
+                    showHumeurModal: false
+                });
+            }
+            
+            submitRdv() {
+                const date = document.getElementById('rdvDate').value;
+                const heure = document.getElementById('rdvHeure').value;
+                const medecin = document.getElementById('rdvMedecin').value;
+                
+                if (!date || !heure || !medecin) {
+                    alert('Veuillez remplir la date, l\'heure et le nom du médecin');
+                    return;
+                }
+                
+                this.setState({
+                    rdvs: [...this.state.rdvs, {
+                        id: Date.now(),
+                        date,
+                        heure,
+                        medecin,
+                        type: document.getElementById('rdvType').value,
+                        notes: document.getElementById('rdvNotes').value
+                    }],
+                    showRdvModal: false
+                });
+            }
+            
+            submitTraitement() {
+                const nom = document.getElementById('traitementNom').value;
+                const dosage = document.getElementById('traitementDosage').value;
+                const numeroLot = document.getElementById('traitementLot').value;
+                
+                if (!nom || !dosage || !numeroLot) {
+                    alert('Veuillez remplir le nom, le dosage et le numéro de lot');
+                    return;
+                }
+                
+                this.setState({
+                    traitements: [...this.state.traitements, {
+                        id: Date.now(),
+                        nom,
+                        dosage,
+                        numeroLot,
+                        frequence: document.getElementById('traitementFrequence').value,
+                        debut: document.getElementById('traitementDebut').value,
+                        lieuInjection: document.getElementById('traitementLieu').value,
+                        notes: document.getElementById('traitementNotes').value
+                    }],
+                    showTraitementModal: false
+                });
+            }
+            
+            submitCrise() {
+                const date = document.getElementById('criseDate').value;
+                const symptomes = document.getElementById('criseSymptomes').value;
+                
+                if (!date || !symptomes) {
+                    alert('Veuillez remplir la date et les symptômes');
+                    return;
+                }
+                
+                this.setState({
+                    crises: [...this.state.crises, {
+                        id: Date.now(),
+                        date,
+                        severite: document.getElementById('criseSeverite').value,
+                        symptomes,
+                        duree: document.getElementById('criseDuree').value,
+                        declencheur: document.getElementById('criseDeclencheur').value
+                    }],
+                    showCriseModal: false
+                });
+            }
+            
+            submitRegime() {
+                const nom = document.getElementById('regimeNom').value;
+                if (!nom) {
+                    alert('Veuillez remplir le nom de l\'aliment');
+                    return;
+                }
+                
+                const type = document.getElementById('regimeTypeEviter').checked ? 'eviter' : 'privilegier';
+                
+                this.setState({
+                    regimeAlimentaire: [...this.state.regimeAlimentaire, {
+                        id: Date.now(),
+                        nom,
+                        type,
+                        notes: document.getElementById('regimeNotes').value
+                    }],
+                    showRegimeModal: false
+                });
+            }
+            
+            addAlimentSuggestion(nom) {
+                this.setState({
+                    regimeAlimentaire: [...this.state.regimeAlimentaire, {
+                        id: Date.now(),
+                        nom,
+                        type: 'eviter',
+                        notes: 'Aliment classique à éviter en crise'
+                    }]
+                });
+            }
+            
+            deleteItem(arrayName, id) {
+                this.setState({
+                    [arrayName]: this.state[arrayName].filter(item => item.id !== id)
+                });
+            }
+            
+            attachEventListeners() {
+                // Set dates to today by default
+                const today = new Date().toISOString().split('T')[0];
+                ['journalDate', 'poidsDate', 'humeurDate', 'criseDate', 'rdvDate'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el && !el.value) el.value = today;
+                });
+                
+                // Create charts if on stats page
+                if (this.state.currentPage === 'stats') {
+                    setTimeout(() => this.createCharts(), 100);
+                }
+            }
+            
+            createCharts() {
+                // Chart Hydratation
+                const chartHydratation = document.getElementById('chartHydratation');
+                if (chartHydratation && this.state.hydratation.length > 0) {
+                    const data = this.state.hydratation.slice(-7);
+                    new Chart(chartHydratation, {
+                        type: 'bar',
+                        data: {
+                            labels: data.map(h => new Date(h.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })),
+                            datasets: [{
+                                label: 'Hydratation (ml)',
+                                data: data.map(h => h.ml),
+                                backgroundColor: '#3b82f6',
+                                borderRadius: 8
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: true,
+                            plugins: { legend: { display: false } },
+                            scales: { y: { beginAtZero: true } }
+                        }
+                    });
+                }
+                
+                // Chart Poids
+                const chartPoids = document.getElementById('chartPoids');
+                if (chartPoids && this.state.poids.length > 0) {
+                    new Chart(chartPoids, {
+                        type: 'line',
+                        data: {
+                            labels: this.state.poids.map(p => new Date(p.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })),
+                            datasets: [{
+                                label: 'Poids (kg)',
+                                data: this.state.poids.map(p => parseFloat(p.poids)),
+                                borderColor: '#8a5bdb',
+                                backgroundColor: 'rgba(138, 91, 219, 0.1)',
+                                fill: true,
+                                tension: 0.4
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: true,
+                            plugins: { legend: { display: false } },
+                            scales: { y: { beginAtZero: false } }
+                        }
+                    });
+                }
+                
+                // Chart Symptomes
+                const chartSymptomes = document.getElementById('chartSymptomes');
+                if (chartSymptomes && this.state.journalQuotidien.length > 0) {
+                    const data = this.state.journalQuotidien.slice(-14);
+                    new Chart(chartSymptomes, {
+                        type: 'line',
+                        data: {
+                            labels: data.map(j => new Date(j.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })),
+                            datasets: [{
+                                label: 'Douleur',
+                                data: data.map(j => j.douleur),
+                                borderColor: '#ef4444',
+                                tension: 0.4
+                            }, {
+                                label: 'Fatigue',
+                                data: data.map(j => j.fatigue),
+                                borderColor: '#f59e0b',
+                                tension: 0.4
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: true,
+                            scales: { y: { beginAtZero: true, max: 10 } }
+                        }
+                    });
+                }
+            }
+        }
+        
+        // Initialize app
+        const app = new RCHApp();
+        
+        // Set initial dates
+        document.addEventListener('DOMContentLoaded', () => {
+            const today = new Date().toISOString().split('T')[0];
+            document.querySelectorAll('input[type="date"]').forEach(input => {
+                if (!input.value) input.value = today;
+            });
+        });
+    </script>
+</body>
+</html>
